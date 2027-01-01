@@ -57,11 +57,19 @@ Conventions used throughout:
   proportions and means weigh it less than a score with a written-out reprise does.
   `RepriseInstruction` tells the two kinds of score apart. With `expand_repeats`, every
   feature describes instead **the score as it is played**: its measures are unfolded in the
-  order that ms3 gives its MuseScore file (repeat signs, voltas, *da capo* and *dal segno*
-  to *Fine* or *Coda*), and the harmonic annotations follow the same order. This needs the
-  MuseScore file, and it is applied only where that file is the MusicXML file annotated, bar
-  for bar (as many measures, each as long); a score that cannot be unfolded is analysed as
-  written, and `RepeatsUnfolded` says which is which. Where the order jumps, the measure
+  order in which they are played (repeat signs, voltas, *da capo* and *dal segno* to *Fine*
+  or *Coda*). The order is the one ms3 gives the score's MuseScore file, applied measure by
+  measure when the two files have as many measures (a measure of another length in one of
+  them, such as an upbeat written differently, is reported in the log but does not stop
+  the unfolding), and through an alignment of their measures (by length and number of
+  notes) when they do not. Without a usable MuseScore file, or when the MuseScore file
+  lacks a reprise that the MusicXML file asks for, the order is read from the MusicXML
+  file's own marks, with MuseScore's conventions (after a *da capo* or *dal segno* the
+  repeats are not taken again and the last volta is played). `RepeatsUnfoldedBy` says which
+  of these was used (`ms3`, `ms3_aligned`, `musicxml`), and `RepeatsUnfolded` is 0 only for a
+  score whose order could not be found at all. The harmonic annotations follow ms3's
+  unfolding only when the measures do (`ms3`); otherwise they are read as written and
+  matched with the unfolded measures by measure number. Where the order jumps, the measure
   jumped to keeps the time signature, key signature and clef in force at its place;
 * the **`Score_`** value of a feature covers every part of the score, and depends on which
   parts those are. Where it pools the notes of all parts (intervals, scale degrees,
@@ -117,7 +125,8 @@ module (first row of the below table) provide all the features from [`music21.fe
 | `NumericTempo` | Numeric tempo of the piece, as stated by the engravers and correctors in the MusicXML file: the first `<sound tempo>` of the first measure of the first part. Empty when that measure states none, and when it states 120, the default of notation software, which cannot be told from a tempo set on purpose | `tempo` |
 | `Tempo` | Verbal annotation for the tempo, as defined by the composer: the first tempo word of the first measure (of the first full measure, when the score opens with a pickup that carries none). Later changes of tempo are not reported | `tempo` |
 | `RepriseInstruction` | 1 when the score carries a *da capo* or *dal segno* instruction, 0 when it does not. With such an instruction the reprise is performed but not written out, so every proportion and mean describes the notated page, on which the opening section appears once; without it, a reprise that exists is on the page twice. Compare arias across this column with care | `tempo` |
-| `RepeatsUnfolded` | 1 when the measures of the score were unfolded in the order in which they are played (`expand_repeats`, see the conventions above), 0 when it is analysed as written: always without `expand_repeats`, and with it where the score has no MuseScore file or its MuseScore file is barred differently or does not encode the reprise the score asks for | `tempo` |
+| `RepeatsUnfolded` | 1 when the measures of the score were unfolded in the order in which they are played (`expand_repeats`, see the conventions above), 0 when it is analysed as written: always without `expand_repeats`, and with it only where no order could be found (parts with different numbers of measures, or a reprise asked for that neither file lets follow) | `tempo` |
+| `RepeatsUnfoldedBy` | How the order of the measures was found with `expand_repeats`: `ms3` (ms3's unfolding of the MuseScore file, measure by measure), `ms3_aligned` (the same, through an alignment of the measures of the two files), `musicxml` (the MusicXML file's own marks) or `none` (as written) | `tempo` |
 | `TempoGrouped1`                    | Classification of `Tempo` according to the main term in the verbal annotation                                                                                                                                                             | `tempo`           |
 | `TempoGrouped2`                    | Classification of `Tempo` in Slow, Moderate, or Fast. A heading that names no speed (*A tempo*, *Parlante*, *Ad arbitrio*, *Tempo spazioso*) is Moderate; `NA` only when the score has no tempo heading | `tempo`           |
 | `.+_Density$` | Notes per beat: summed notes of the scope's parts / summed per-measure beats of those parts (metre changes are respected at every scope, and a single-part sound equals its part). The beat is the one of each time signature (see `NumberOfBeats`): one per measure in 3/8, two in 2/2 and 6/8, so values are comparable only within one metre. Produced at part/sound/family/score scope | `density` |
@@ -167,6 +176,9 @@ module (first row of the below table) provide all the features from [`music21.fe
 | `.+_LowestNoteIndex$`              | MIDI pitch of the lowest note. Produced at part/sound/family/score scope                                                                                                                                                                  | `ambitus`         |
 | `.+_HighestNote$`                  | Highest note, as note name with octave. Produced at part/sound/family/score scope                                                                                                                                                         | `ambitus`         |
 | `.+_LowestNote$`                   | Lowest note, as note name with octave. Produced at part/sound/family/score scope                                                                                                                                                          | `ambitus`         |
+| `.+_TessituraMedian$` | Duration-weighted median pitch (MIDI number): the pitch below which (or at which) half of the sounding duration of the part lies. Each note weighs its notated duration in quarter notes; a chord's duration is divided among its pitches; grace notes weigh nothing. With `expand_repeats`, a repeated passage weighs twice. Produced at part/sound/family/score scope (staves pooled) | `ambitus` |
+| `.+_TessituraQ25$` | Duration-weighted lower quartile of the pitch, as `TessituraMedian`: a quarter of the sounding duration lies at or below it | `ambitus` |
+| `.+_TessituraQ75$` | Duration-weighted upper quartile of the pitch, as `TessituraMedian`: a quarter of the sounding duration lies above it | `ambitus` |
 | `.+_IntervallicKurtosis$`          | Kurtosis of the interval sizes (difference between the MIDI pitch of two notes). Melody features are produced at part/sound/score scope (no family)                                                                                       | `melody`        |
 | `.+_IntervallicStd$`               | Sample std of the interval sizes (difference between the MIDI pitch of two notes)                                                                                                                                                         | `melody`        |
 | `.+_IntervallicMean$` | Mean of the signed interval sizes (difference between the MIDI pitch of two notes). The signed intervals of a melodic line cancel out: their sum is the last pitch minus the first. This is therefore the **net displacement** of the lines divided by the number of intervals, close to 0 in any part, and it says little about the shape of the melody; see `TrimmedIntervallicMean` and the absolute statistics for that | `melody` |
@@ -209,6 +221,11 @@ module (first row of the below table) provide all the features from [`music21.fe
 | `.+_Syllables$` | No. of syllables in a given vocal part, as introduced by the music engraver: the lyrics that carry text (a note carrying several verses contributes one syllable per verse; the text-less marker that closes a melisma line is not a syllable). Produced at part/score scope | `lyrics` |
 | `.+_SyllabicRatio$`                | No. of notes / no. of syllables. The score scope is the ratio of the summed notes and syllables of all vocal parts (a note-weighted aggregate). NaN without lyrics                                                                        | `lyrics`          |
 | `.+_VoicePresence$`                | `SoundingMeasures` / measures of the part, for each singer in the score                                                                                                                                                                   | `lyrics`          |
+| `.+_MelismaMax$` | Largest number of notes sung on one syllable: from a note that carries a syllable up to (not including) the next one; a rest ends the melisma. Tied notes count once. Vocal parts only; produced at part/sound scope (staves sharing an abbreviation: the largest) | `vocal` |
+| `.+_FastRunMax$` | Longest run of consecutive notes of a semiquaver or shorter (at most a quarter of a quarter note), with no rest or longer note in between. Vocal parts only; part/sound scope | `vocal` |
+| `.+_Fermatas$` | Number of notes of the vocal part that carry a fermata. With `expand_repeats`, a fermata in a repeated passage counts each time. Vocal parts only; part/sound scope (staves: the sum) | `vocal` |
+| `.+_PhraseP90$` | 90th percentile (linear interpolation) of the lengths of the phrases of the vocal part, in metrical beats: a phrase ends at any rest, and its length is the sum of the durations of its notes (tied notes merged). The metrical beat is the beat of the time signature in force at each note, as music21 defines it: a crotchet in C, 2/4 and 3/4, a minim in 2/2, a dotted crotchet in 3/8, 6/8 and 12/8. Vocal parts only; part/sound scope (staves: the percentile of all their phrases) | `vocal` |
+| `.+_HeldNoteMax$` | Duration of the longest note of the vocal part (tied notes merged), in metrical beats as in `PhraseP90`. Vocal parts only; part/sound scope (staves: the largest) | `vocal` |
 | `Presence_of_.+` | Inclusion (1/0) of a given part on the score; empty for a score that failed to extract | added if `separate_instrumentation_column` is `true` in the `DataProcessor` configuration (default: `false`) |
 | `Part.+\|Part.+_Texture`           | No. of notes of Part[1] / no. of notes of Part[2], using each part's actual note count. NaN when Part[2] has no notes. Pairs follow the configured scoring order, so a pair always yields the same column across a corpus                                                 | `texture`         |
 

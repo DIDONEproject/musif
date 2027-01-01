@@ -2,6 +2,13 @@
 
 All notable changes to `musif`, newest first.
 
+## v1.5.0
+* New module `vocal`, for the demands a vocal line makes on the singer: `MelismaMax` (the longest melisma, in notes), `FastRunMax` (the longest run of notes of a semiquaver or shorter), `Fermatas`, `PhraseP90` (the 90th percentile of the phrase lengths, a phrase ending at any rest) and `HeldNoteMax` (the longest note). Durations are in metrical beats, the beat of the time signature in force at each note. Add `"vocal"` to `features` to compute them
+* `ambitus`: new `TessituraMedian`, `TessituraQ25` and `TessituraQ75`, the duration-weighted median and quartiles of the pitch, where the part lies rather than its extremes
+* `expand_repeats` no longer leaves a score as written when its MuseScore file is barred differently: a measure of another length (an upbeat written differently) does not stop the unfolding, files with different numbers of measures are aligned, and without a usable MuseScore file the order is read from the MusicXML file's own repeat signs, voltas and jumps (`musif.musicxml.performance`). New column `RepeatsUnfoldedBy` (`ms3`, `ms3_aligned`, `musicxml`, `none`)
+* The functions of the new features are public (`musif.extract.features.vocal.handler.vocal_events` and `vocal_statistics`, `musif.extract.features.ambitus.handler.tessitura_pitches` and `weighted_quantile`), so that they can be applied to a window of a part
+* Existing features keep their values; scores that 1.4.1 left as written are now unfolded
+
 ## v1.4.1
 * `TempoGrouped2`: a tempo heading that names no speed (*A tempo*, *Parlante*, *Ad arbitrio*, *Tempo spazioso*) is Moderate instead of `NA`; *Parlante* and *Arbitrio* are read as tempo headings when no word of speed stands in the heading bars
 * Only `Tempo`, `TempoGrouped1` and `TempoGrouped2` differ from 1.4.0

@@ -83,6 +83,7 @@ features: ['core']
   # - key
   # - dynamics    
   # - rhythm
+  # - vocal  # demands on the singer: melismas, fast runs, fermatas, phrases, held notes
   # - music21
 
 # The list of packages/modules where basic features are. See page `Custom Features` for
