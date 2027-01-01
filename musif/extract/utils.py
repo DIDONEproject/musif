@@ -119,6 +119,27 @@ def performance_order(file_path: str) -> Optional[Tuple[List[int], List[Fraction
     return order, lengths
 
 
+def measure_note_counts(file_path: str) -> Optional[List[int]]:
+    """
+    The number of notes (note heads, grace notes included) in each measure of
+    a MuseScore file, all staves together, in the order of the file (``mc``).
+    Used to align its measures with those of a MusicXML file barred
+    differently. None when ms3 cannot read the file.
+    """
+    try:
+        msc3_score = ms3.score.Score(file_path, logger_cfg={"level": "ERROR"})
+        notes = msc3_score.mscx.notes()
+        folded = msc3_score.mscx.measures()
+    except Exception:
+        return None
+    finally:
+        release_ms3_caches()
+    if folded is None:
+        return None
+    counts = notes.groupby("mc").size() if notes is not None and len(notes) else {}
+    return [int(counts.get(mc, 0)) for mc in sorted(folded["mc"])]
+
+
 def expand_score_repetitions(score, repeat_elements: list):
     """
     Given a music21 Score object and a list containing repetition elements, expands the score object and

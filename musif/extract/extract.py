@@ -26,6 +26,7 @@ from musif.config import ExtractConfiguration
 from musif.extract.common import _filter_parts_data
 from musif.extract.utils import (cast_mixed_dtypes,
                                  extract_global_time_signature,
+                                 measure_note_counts,
                                  performance_order,
                                  process_musescore_file)
 from musif.logs import ldebug, lerr, linfo, lwarn, pdebug, perr, pinfo, pwarn
@@ -35,6 +36,7 @@ from musif.musicxml.tempo import extract_reprise_instruction
 from musif.musicxml import (extract_numeric_tempo, fix_repeats, name_parts,
                             split_layers, to_sounding_pitch)
 from musif.musicxml.common import unfold_score
+from musif.musicxml.performance import align_measures, musicxml_performance_order
 from musif.musicxml.scoring import (_extract_abbreviated_part, extract_sound,
                                     to_abbreviation)
 from music21 import converter
@@ -592,7 +594,7 @@ class FeaturesExtractor:
             export_dfs_to=self._cfg.dfs_dir,
             remove_unpitched_objects=self._cfg.remove_unpitched_objects,
         )
-        unfolded = False
+        unfolded = "none"
         if self._cfg.expand_repeats:
             score, unfolded = self._unfold_repeats(score, filename)
         numeric_tempo = extract_numeric_tempo(filename)
@@ -609,59 +611,102 @@ class FeaturesExtractor:
             mscore_c.MUSESCORE_FILE_EXTENSION
         ).name
 
-    def _unfold_repeats(self, score: Score, filename: PurePath) -> Tuple[Score, bool]:
+    def _unfold_repeats(self, score: Score, filename: PurePath) -> Tuple[Score, str]:
         """The score with its measures in the order in which they are played,
-        and whether it could be unfolded.
+        and how that order was found (``RepeatsUnfoldedBy``):
 
-        The order is the one ms3 gives the MuseScore file of the score
-        (repeat signs, voltas, da capo and dal segno to Fine or Coda). It is
-        applied only where the MuseScore file is the MusicXML file annotated,
-        bar for bar (as many measures, each as long). Otherwise the score is
-        left as written, with a warning, and `RepeatsUnfolded` is 0.
+        * ``"ms3"``: the order ms3 gives the MuseScore file of the score
+          (repeat signs, voltas, da capo and dal segno to Fine or Coda),
+          applied measure by measure. The two files must have as many
+          measures; a measure of another length in one of them (an upbeat
+          written differently) is reported but does not stop the unfolding.
+        * ``"ms3_aligned"``: the same order, when the two files have a
+          different number of measures, mapped through an alignment of
+          their measures by length.
+        * ``"musicxml"``: the order read from the MusicXML file's own marks
+          (``musif.musicxml.performance``), when there is no MuseScore file,
+          ms3 cannot unfold it or its order cannot be mapped, or the
+          MuseScore file lacks a reprise that the MusicXML file asks for.
+        * ``"none"``: no order could be found; the score stays as written.
         """
         name = Path(filename).name
-        mscx = self._musescore_path(filename)
-        if mscx is None or not mscx.exists():
-            lwarn(f"{name}: no MuseScore file to unfold its repeats from; extracted as written")
-            return score, False
-        try:
-            unfolding = performance_order(str(mscx))
-        except Exception as e:
-            lwarn(f"{name}: ms3 could not unfold {mscx.name} ({e!r}); extracted as written")
-            return score, False
-        if unfolding is None:
-            lwarn(f"{name}: ms3 could not unfold {mscx.name}; extracted as written")
-            return score, False
-        order, lengths = unfolding
         parts = [list(part.getElementsByClass(Measure)) for part in score.parts]
-        if not parts or any(len(measures) != len(lengths) for measures in parts):
-            lwarn(
-                f"{name}: the MuseScore file has {len(lengths)} measures and the "
-                f"score {len(parts[0]) if parts else 0}; extracted as written"
-            )
-            return score, False
-        for index, length in enumerate(lengths):
-            # the longest of the parts: a measure in which half of a split
-            # staff has nothing to play is empty
-            written = max(
+        if not parts or len({len(measures) for measures in parts}) != 1:
+            lwarn(f"{name}: its parts have different numbers of measures; extracted as written")
+            return score, "none"
+        written = [
+            max(
                 Fraction(measures[index].duration.quarterLength).limit_denominator(10_000)
                 for measures in parts
             )
-            if length * 4 != written:
-                lwarn(
-                    f"{name}: measure {index + 1} lasts {written} quarter notes in the "
-                    f"score and {length * 4} in the MuseScore file; extracted as written"
-                )
-                return score, False
-        if order == list(range(1, len(lengths) + 1)) and (
-            extract_reprise_instruction(filename) == 1
-        ):
-            lwarn(
-                f"{name}: the score asks for a reprise that its MuseScore file does "
-                "not encode; extracted as written"
+            for index in range(len(parts[0]))
+        ]
+        reprise = extract_reprise_instruction(filename) == 1
+        order = self._ms3_order(parts, filename, written, reprise)
+        if order is not None:
+            return unfold_score(score, order[0]), order[1]
+        xml_order = musicxml_performance_order(str(filename))
+        if xml_order and max(xml_order) <= len(written):
+            if reprise and xml_order == list(range(1, len(written) + 1)):
+                lwarn(f"{name}: a reprise is asked for but could not be followed; extracted as written")
+                return score, "none"
+            return unfold_score(score, xml_order), "musicxml"
+        lwarn(f"{name}: its repeats could not be unfolded; extracted as written")
+        return score, "none"
+
+    def _ms3_order(
+        self, parts: List[list], filename: PurePath, written: List[Fraction], reprise: bool
+    ) -> Optional[Tuple[List[int], str]]:
+        """ms3's order of the measures of the score's MuseScore file, as
+        positions of the score's measures, and "ms3" or "ms3_aligned"; None
+        when it cannot be used."""
+        name = Path(filename).name
+        mscx = self._musescore_path(filename)
+        if mscx is None or not mscx.exists():
+            return None
+        try:
+            unfolding = performance_order(str(mscx))
+        except Exception as e:
+            lwarn(f"{name}: ms3 could not unfold {mscx.name} ({e!r})")
+            return None
+        if unfolding is None:
+            return None
+        order, lengths = unfolding
+        quarters = [length * 4 for length in lengths]
+        if order == list(range(1, len(lengths) + 1)) and reprise:
+            lwarn(f"{name}: the score asks for a reprise that its MuseScore file does not encode")
+            return None
+        if len(quarters) == len(written):
+            for index, (a, b) in enumerate(zip(quarters, written)):
+                if a != b:
+                    lwarn(
+                        f"{name}: measure {index + 1} lasts {b} quarter notes in the score "
+                        f"and {a} in the MuseScore file; unfolded measure by measure"
+                    )
+            return order, "ms3"
+        # measures matched by length and number of notes: length alone is
+        # ambiguous, as most measures of a piece are equally long
+        counts = measure_note_counts(str(mscx))
+        if counts is None or len(counts) != len(quarters):
+            return None
+        score_counts = [
+            sum(
+                len(element.pitches)
+                for measures in parts
+                for element in measures[index].recurse().notes
             )
-            return score, False
-        return unfold_score(score, order), True
+            for index in range(len(written))
+        ]
+        mapping = align_measures(
+            list(zip(quarters, counts)), list(zip(written, score_counts))
+        )
+        if all(mc in mapping for mc in order):
+            lwarn(
+                f"{name}: the MuseScore file has {len(quarters)} measures and the score "
+                f"{len(written)}; unfolded through an alignment of the measures"
+            )
+            return [mapping[mc] for mc in order], "ms3_aligned"
+        return None
 
     def _get_score_data(
         self, filename: PurePath, load_cache: Optional[Path] = None
@@ -699,7 +744,8 @@ class FeaturesExtractor:
                 filename_ms3 = self._musescore_path(filename)
                 try:
                     # the labels follow the same order as the measures
-                    data_musescore = self._get_harmony_data(filename_ms3, unfolded)
+                    # (only ms3's own order is the order of its labels)
+                    data_musescore = self._get_harmony_data(filename_ms3, unfolded == "ms3")
                 except ParseFileError as e:
                     perr(f"Error while parsing file {filename_ms3}")
                     raise e
@@ -714,7 +760,9 @@ class FeaturesExtractor:
                 C.DATA_MUSESCORE_SCORE: data_musescore,
                 C.DATA_NUMERIC_TEMPO: numeric_tempo,
                 C.DATA_REPRISE_INSTRUCTION: extract_reprise_instruction(filename),
-                C.DATA_REPEATS_UNFOLDED: int(unfolded),
+                C.DATA_REPEATS_UNFOLDED: int(unfolded != "none"),
+                C.DATA_REPEATS_UNFOLDED_BY: unfolded,
+                C.DATA_HARMONY_UNFOLDED: int(unfolded == "ms3"),
             }
             if len(self._cfg.precache_hooks) > 0:
                 for hook in self._cfg.precache_hooks:
