@@ -71,6 +71,19 @@ class TestVocalFeatures:
         part = _part([[first], [second, note.Rest(quarterLength=2)]])
         assert _stats(part)[HELD_NOTE_MAX] == 6
 
+    def test_a_fermata_on_the_last_note_of_a_tie_is_counted_once(self):
+        first, second = _note("C5", 4, "a"), _note("C5", 2, fermata=True)
+        first.tie, second.tie = tie.Tie("start"), tie.Tie("stop")
+        part = _part([[first], [second, note.Rest(quarterLength=2)]])
+        assert _stats(part)[FERMATAS] == 1
+        assert not first.expressions  # the part itself is not modified
+
+    def test_a_fermata_on_every_note_of_a_tie_is_counted_once(self):
+        first, second = _note("C5", 4, "a", fermata=True), _note("C5", 2, fermata=True)
+        first.tie, second.tie = tie.Tie("start"), tie.Tie("stop")
+        part = _part([[first], [second, note.Rest(quarterLength=2)]])
+        assert _stats(part)[FERMATAS] == 1
+
     def test_durations_are_in_metrical_beats(self):
         # a semibreve is two beats in 2/2 and four in 4/4
         assert _stats(_part([[_note("C5", 4, "a")]], ts="2/2"))[HELD_NOTE_MAX] == 2

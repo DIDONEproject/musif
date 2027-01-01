@@ -85,7 +85,12 @@ def vocal_events(
     -------
     List of events (kind, quarter notes, metrical beats, element)
     """
-    flat = part.stripTies().flatten()
+    held_fermatas = _tied_fermatas(part)
+    flat = part.stripTies().flatten()  # a copy: the part is not modified
+    for element in flat.notes:
+        key = (round(float(element.offset), 6), _pitch_key(element))
+        if key in held_fermatas and not _has_fermata(element):
+            element.expressions.append(expressions.Fermata())
     beat = beat_of(flat)
     events = []
     for element in flat.notesAndRests:
@@ -150,6 +155,32 @@ def _fast_run_max(events: List[Event]) -> int:
 
 def _has_fermata(element) -> bool:
     return any(isinstance(e, expressions.Fermata) for e in element.expressions)
+
+
+def _pitch_key(element) -> tuple:
+    return tuple(sorted(p.midi for p in element.pitches))
+
+
+def _tied_fermatas(part: Part) -> set:
+    """Onsets (and pitches) of the tied notes that carry a fermata on a later
+    note of the tie. music21's stripTies keeps only the expressions of the
+    first note of a tie, and a fermata is often written over the last one
+    (the note held to the end of the fermata); the merged note must keep it."""
+    found, open_ties = set(), {}
+    for element in part.flatten().notes:
+        if element.duration.isGrace:
+            continue
+        key = _pitch_key(element)
+        onset = round(float(element.offset), 6)
+        kind = element.tie.type if element.tie is not None else None
+        if kind in ("stop", "continue") and key in open_ties:
+            if _has_fermata(element):
+                found.add((open_ties[key], key))
+            if kind == "stop":
+                del open_ties[key]
+        elif kind == "start":
+            open_ties[key] = onset
+    return found
 
 
 def vocal_statistics(events: List[Event]) -> Optional[dict]:
