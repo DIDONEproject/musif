@@ -42,3 +42,7 @@ WINDOW_ID = "WindowId"
 
 ID = "Id"
 """The name used for the column of the music score's id"""
+# how the order of the measures was found: "ms3", "ms3_aligned", "musicxml", "none"
+DATA_REPEATS_UNFOLDED_BY = "repeats_unfolded_by"
+# whether the harmonic analysis was unfolded in the same order as the measures
+DATA_HARMONY_UNFOLDED = "harmony_unfolded"

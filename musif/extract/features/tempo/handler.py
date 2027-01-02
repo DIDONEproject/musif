@@ -11,6 +11,7 @@ from musif.config import ExtractConfiguration
 from musif.extract.constants import (
     DATA_NUMERIC_TEMPO,
     DATA_REPEATS_UNFOLDED,
+    DATA_REPEATS_UNFOLDED_BY,
     DATA_REPRISE_INSTRUCTION,
     DATA_PART,
     DATA_SCORE,
@@ -91,6 +92,8 @@ def update_score_objects(
             # whether the measures were unfolded in the order they are played
             # (expand_repeats); 0 for a score analysed as written
             C.REPEATS_UNFOLDED: score_data.get(DATA_REPEATS_UNFOLDED, 0),
+            # how the order was found: ms3, ms3_aligned, musicxml or none
+            C.REPEATS_UNFOLDED_BY: score_data.get(DATA_REPEATS_UNFOLDED_BY, "none"),
             C.TIME_SIGNATURE: time_signature,
             C.TIME_SIGNATURE_GROUPED: time_signature_grouped,
             C.NUMBER_OF_BEATS: number_of_beats,

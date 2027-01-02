@@ -476,7 +476,7 @@ class TestUnfoldScore:
 
 
 class TestUnfoldingFallback:
-    def test_without_a_musescore_file_the_score_stays_as_written(self, tmp_path):
+    def test_without_a_musescore_file_the_musicxml_marks_give_the_order(self, tmp_path):
         from musif.extract.extract import FeaturesExtractor
         from tests.conftest import SCORES_DIR, extraction_config
 
@@ -488,5 +488,10 @@ class TestUnfoldingFallback:
                 SCORES_DIR, tmp_path, features=["core", "tempo"], expand_repeats=True
             )
         ).extract()
-        assert list(written["Measures"]) == list(unfolded["Measures"])
-        assert list(unfolded["RepeatsUnfolded"]) == [0, 0]
+        # the synthetic piece has no repeats; example.xml is a dal segno al
+        # coda: measures 1-39, back to the segno (2) and on to "To Coda" (29),
+        # then the coda (40)
+        assert list(written["Measures"]) == [8, 40]
+        assert list(unfolded["Measures"]) == [8, 39 + 28 + 1]
+        assert list(unfolded["RepeatsUnfolded"]) == [1, 1]
+        assert list(unfolded["RepeatsUnfoldedBy"]) == ["musicxml", "musicxml"]

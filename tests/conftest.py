@@ -25,6 +25,7 @@ REGRESSION_FEATURES = [
     "key",
     "dynamics",
     "rhythm",
+    "vocal",
 ]
 
 # Optional real-corpus regression: point MUSIF_DIDONE_DIR at a directory with

@@ -1,5 +1,6 @@
 from typing import List, Optional, Tuple
 
+import numpy as np
 from music21.chord import Chord
 from music21.harmony import ChordSymbol
 
@@ -9,6 +10,7 @@ from musif.config import ExtractConfiguration
 from musif.extract.common import _filter_parts_data
 from musif.extract.constants import (
     DATA_FAMILY_ABBREVIATION,
+    DATA_PART,
     DATA_PART_ABBREVIATION,
     DATA_SOUND_ABBREVIATION,
 )
@@ -24,9 +26,53 @@ from ..prefix import (
 from .constants import *
 
 
+DATA_TESSITURA_PITCHES = "tessitura_pitches"
+
+
+def tessitura_pitches(part) -> Tuple[List[float], List[float]]:
+    """
+    The pitches (MIDI numbers) sung or played in a part and the duration of
+    each, in quarter notes, for the duration-weighted tessitura. Grace notes
+    are left out (they have no notated duration); the duration of a chord is
+    divided among its pitches.
+    """
+    pitches, durations = [], []
+    for element in part.recurse().notes:
+        quarters = float(element.quarterLength)
+        if quarters <= 0:
+            continue
+        element_pitches = [p.midi for p in element.pitches]
+        for midi in element_pitches:
+            pitches.append(float(midi))
+            durations.append(quarters / len(element_pitches))
+    return pitches, durations
+
+
+def weighted_quantile(values: List[float], weights: List[float], q: float) -> float:
+    """The smallest value below which (or at which) a share q of the total
+    weight lies."""
+    order = np.argsort(values, kind="stable")
+    values = np.asarray(values, dtype=float)[order]
+    cumulative = np.cumsum(np.asarray(weights, dtype=float)[order])
+    cumulative /= cumulative[-1]
+    return float(values[min(np.searchsorted(cumulative, q), len(values) - 1)])
+
+
+def _tessitura(pitches: List[float], durations: List[float]) -> dict:
+    return {
+        TESSITURA_Q25: weighted_quantile(pitches, durations, 0.25),
+        TESSITURA_MEDIAN: weighted_quantile(pitches, durations, 0.5),
+        TESSITURA_Q75: weighted_quantile(pitches, durations, 0.75),
+    }
+
+
 def update_part_objects(
     score_data: dict, part_data: dict, cfg: ExtractConfiguration, part_features: dict
 ):
+    pitches, durations = tessitura_pitches(part_data[DATA_PART])
+    if pitches:
+        part_data[DATA_TESSITURA_PITCHES] = (pitches, durations)
+        part_features.update(_tessitura(pitches, durations))
     notes = part_data[DATA_NOTES]
     if notes is None or len(notes) == 0:
         return
@@ -90,6 +136,27 @@ def update_score_objects(
         )
     if score_extremes is not None:
         _emit_extremes(score_features, get_score_feature, score_extremes)
+
+    # Tessitura: the pitches of the staves of each part, sound and family
+    # (and of the whole score) are pooled, each weighted by its duration
+    pooled = {}
+    for part_data in parts_data:
+        if DATA_TESSITURA_PITCHES not in part_data:
+            continue
+        pitches, durations = part_data[DATA_TESSITURA_PITCHES]
+        for make_name in (
+            lambda n, a=part_data[DATA_PART_ABBREVIATION]: get_part_feature(a, n),
+            lambda n, a=part_data[DATA_SOUND_ABBREVIATION]: get_sound_feature(a, n),
+            lambda n, a=part_data[DATA_FAMILY_ABBREVIATION]: get_family_feature(a, n),
+            get_score_feature,
+        ):
+            key = make_name("")
+            entry = pooled.setdefault(key, (make_name, [], []))
+            entry[1].extend(pitches)
+            entry[2].extend(durations)
+    for make_name, pitches, durations in pooled.values():
+        for name, value in _tessitura(pitches, durations).items():
+            score_features[make_name(name)] = value
 
 
 def _merged(current, new):
