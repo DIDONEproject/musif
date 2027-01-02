@@ -7,6 +7,7 @@ All notable changes to `musif`, newest first.
 * `ambitus`: new `TessituraMedian`, `TessituraQ25` and `TessituraQ75`, the duration-weighted median and quartiles of the pitch, where the part lies rather than its extremes
 * `expand_repeats` no longer leaves a score as written when its MuseScore file is barred differently: a measure of another length (an upbeat written differently) does not stop the unfolding, files with different numbers of measures are aligned, and without a usable MuseScore file the order is read from the MusicXML file's own repeat signs, voltas and jumps (`musif.musicxml.performance`). New column `RepeatsUnfoldedBy` (`ms3`, `ms3_aligned`, `musicxml`, `none`)
 * The functions of the new features are public (`musif.extract.features.vocal.handler.vocal_events` and `vocal_statistics`, `musif.extract.features.ambitus.handler.tessitura_pitches` and `weighted_quantile`), so that they can be applied to a window of a part
+* `Fermatas` counts a fermata written on any note of a tie, once for the tied note (music21's `stripTies` keeps only the first note's expressions)
 * Existing features keep their values; scores that 1.4.1 left as written are now unfolded
 
 ## v1.4.1
